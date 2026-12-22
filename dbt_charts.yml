@@ -1,0 +1,5 @@
+sources:
+  transactions:
+    type: csv
+    files:
+      transactions: data/transactions.csv

@@ -1,0 +1,70 @@
+title: "Monthly Net Revenue by Stream"
+
+queries:
+  revenue:
+    source: transactions
+    sql: |
+      WITH normalized AS (
+        SELECT
+          strftime(
+            timezone(
+              'UTC',
+              timezone(
+                'America/New_York',
+                strptime(CAST(transaction_at AS VARCHAR), '%Y-%m-%d %H:%M:%S')
+              )
+            ),
+            '%Y-%m'
+          ) AS month,
+          CASE
+            WHEN transaction_type IN ('premium_purchase', 'dlc') THEN 'Premium'
+            WHEN transaction_type = 'iap' THEN 'IAP'
+            WHEN transaction_type = 'season_pass' THEN 'Season pass'
+            ELSE 'Refunds & chargebacks'
+          END AS stream,
+          CASE
+            WHEN transaction_type IN ('refund', 'chargeback') THEN -1
+            ELSE 1
+          END * (
+            CAST(gross_amount_usd AS DOUBLE) - CAST(platform_fee_usd AS DOUBLE)
+          ) AS net_revenue
+        FROM transactions
+      ),
+      months AS (
+        SELECT DISTINCT month FROM normalized
+      ),
+      streams AS (
+        SELECT stream
+        FROM (VALUES
+          ('Premium'),
+          ('IAP'),
+          ('Season pass'),
+          ('Refunds & chargebacks')
+        ) AS stream_list(stream)
+      ),
+      monthly AS (
+        SELECT month, stream, ROUND(SUM(net_revenue), 2) AS net_revenue
+        FROM normalized
+        GROUP BY month, stream
+      )
+      SELECT
+        months.month,
+        streams.stream,
+        COALESCE(monthly.net_revenue, 0) AS net_revenue
+      FROM months
+      CROSS JOIN streams
+      LEFT JOIN monthly USING (month, stream)
+      ORDER BY months.month, streams.stream
+
+charts:
+  revenue_by_stream:
+    query: revenue
+    type: line
+    title: "Monthly net revenue by stream"
+    x: month
+    y: net_revenue
+    color: stream
+    y_label: "USD after storefront fees"
+
+rows:
+  - revenue_by_stream
